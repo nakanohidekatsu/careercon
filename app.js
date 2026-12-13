@@ -20,12 +20,25 @@ function load(){try{return JSON.parse(lsGet("cc-voice-state","null"))}catch(e){r
 function hist(){try{return JSON.parse(lsGet("cc-voice-hist","[]"))}catch(e){return []}}
 function addHist(k){const h=hist();h.push({name:k.name,age:k.age,theme:k.theme,attr:k.attr});lsSet("cc-voice-hist",JSON.stringify(h.slice(-20)))}
 
-/* ---------- Gemini API (無料枠・ブラウザから直接呼び出し) ---------- */
-const API="https://generativelanguage.googleapis.com/v1beta";
-const DEFAULT_MODELS=["gemini-flash-latest","gemini-flash-lite-latest","gemini-pro-latest"];
-function apiKey(){return lsGet("cc-gemini-key","").trim()}
+/* ---------- Claude API（Anthropic公式SDKをブラウザから直接呼び出し） ---------- */
+const SDK_URL="https://esm.sh/@anthropic-ai/sdk";
+const DEFAULT_MODELS=["claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5"];
+const FALLBACK_MODELS=/^claude-(opus|sonnet)-5-5$/; // サーバー側の拒否時フォールバックに対応するモデル
+function apiKey(){return lsGet("cc-claude-key","").trim()}
+let AnthropicSDK=null,client=null,clientKey="";
+async function getClient(){
+  const key=apiKey();
+  if(!key)throw {code:"no_key"};
+  if(!AnthropicSDK){
+    try{AnthropicSDK=(await import(SDK_URL)).default}catch(e){throw {code:"sdk_load"}}
+  }
+  if(!client||clientKey!==key){
+    client=new AnthropicSDK({apiKey:key,dangerouslyAllowBrowser:true});clientKey=key;
+  }
+  return client;
+}
 function fillModels(list){
-  for(const [id,key,def] of [["mFast","cc-model-fast","gemini-flash-latest"],["mDeep","cc-model-deep","gemini-flash-latest"]]){
+  for(const [id,key,def] of [["mFast","cc-claude-model-fast","claude-opus-5-5"],["mDeep","cc-claude-model-deep","claude-opus-5-5"]]){
     const sel=$(id),saved=lsGet(key,def);
     const all=[...new Set([saved,...list])];
     sel.innerHTML=all.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join("");
@@ -34,74 +47,74 @@ function fillModels(list){
   }
 }
 function modelFor(tierName){return tierName==="complex"?$("mDeep").value:$("mFast").value}
+const EFFORT={quick:"low",default:"medium",complex:"high"};
 
+/* Claudeのmessagesは user / assistant が交互で、先頭は user */
 function mergeTurns(turns){
   const out=[];
   for(const t of turns){
-    const role=t.role==="assistant"||t.role==="model"?"model":"user";
-    if(out.length&&out[out.length-1].role===role)out[out.length-1].parts[0].text+="\n"+t.content;
-    else out.push({role,parts:[{text:t.content}]});
+    const role=t.role==="assistant"?"assistant":"user";
+    if(out.length&&out[out.length-1].role===role)out[out.length-1].content+="\n"+t.content;
+    else out.push({role,content:t.content});
   }
-  if(!out.length||out[0].role!=="user")out.unshift({role:"user",parts:[{text:"（面談を始めてください）"}]});
+  if(!out.length||out[0].role!=="user")out.unshift({role:"user",content:"（面談を始めてください）"});
   return out;
 }
-function apiError(status,body){
-  let msg="";try{msg=JSON.parse(body).error.message||""}catch(e){msg=body||""}
-  const err={code:"http_"+status,message:msg};
-  if(status===429)err.code="rate_limited";
-  else if(status===400&&/API key|API_KEY/i.test(msg))err.code="bad_key";
-  else if(status===403||status===401)err.code="bad_key";
-  else if(status===404)err.code="no_model";
-  else if(status===503||status===500)err.code="overloaded";
-  return err;
-}
-/* ai(input, opts) — input: 文字列 or {system, turns:[{role:"user"|"assistant",content}]}
-   opts: {modelTier:"quick"|"default"|"complex", json:bool, onText:fn} → {text, truncated} */
-async function ai(input,opts={}){
-  const key=apiKey();
-  if(!key)throw {code:"no_key"};
-  const tierName=opts.modelTier||"default";
-  const model=modelFor(tierName);
-  const body={contents:typeof input==="string"?[{role:"user",parts:[{text:input}]}]:mergeTurns(input.turns),
-    generationConfig:{temperature:opts.json?0.9:0.8,maxOutputTokens:tierName==="complex"?16384:4096}};
-  if(typeof input!=="string"&&input.system)body.systemInstruction={parts:[{text:input.system}]};
-  if(opts.json)body.generationConfig.responseMimeType="application/json";
-  if(tierName==="quick")body.generationConfig.thinkingConfig={thinkingBudget:0};
-  let res=await post(model,body);
-  if(res.status===400&&body.generationConfig.thinkingConfig){ // 思考を切れないモデル
-    delete body.generationConfig.thinkingConfig;res=await post(model,body);
-  }
-  if(!res.ok)throw apiError(res.status,await res.text());
-  const reader=res.body.getReader(),dec=new TextDecoder();
-  let buf="",text="",truncated=false,blocked=false;
-  for(;;){
-    const {done,value}=await reader.read();
-    if(done)break;
-    buf+=dec.decode(value,{stream:true});
-    let i;
-    while((i=buf.indexOf("\n"))>=0){
-      const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
-      if(!line.startsWith("data:"))continue;
-      let j;try{j=JSON.parse(line.slice(5))}catch(e){continue}
-      if(j.promptFeedback&&j.promptFeedback.blockReason)blocked=true;
-      const c=j.candidates&&j.candidates[0];if(!c)continue;
-      const parts=(c.content&&c.content.parts)||[];
-      for(const p of parts)if(p.text&&!p.thought)text+=p.text;
-      if(c.finishReason==="MAX_TOKENS")truncated=true;
-      if(c.finishReason==="SAFETY"||c.finishReason==="PROHIBITED_CONTENT")blocked=true;
-      if(opts.onText&&!opts.json)opts.onText({text});
+function toErr(e){
+  if(e&&e.code&&!(AnthropicSDK&&e instanceof AnthropicSDK.APIError))return e;
+  const A=AnthropicSDK,msg=(e&&e.message)||"";
+  if(A){
+    if(e instanceof A.AuthenticationError||e instanceof A.PermissionDeniedError)return {code:"bad_key",message:msg};
+    if(e instanceof A.NotFoundError)return {code:"no_model",message:msg};
+    if(e instanceof A.RateLimitError)return {code:"rate_limited",message:msg};
+    if(e instanceof A.APIConnectionError)return {code:"network",message:msg};
+    if(e instanceof A.APIError){
+      if(/credit balance/i.test(msg))return {code:"no_credit",message:msg};
+      if(e.status===529||e.status>=500)return {code:"overloaded",message:msg};
+      return {code:"http_"+(e.status||"error"),message:msg};
     }
   }
-  if(!text.trim())throw {code:blocked?"blocked":"empty"};
-  return {text,truncated};
+  return {code:"error",message:msg};
 }
-function post(model,body){
-  return fetch(`${API}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{
-    method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":apiKey()},body:JSON.stringify(body)
-  }).catch(()=>{throw {code:"network"}});
+/* ai(input, opts) — input: 文字列 or {system, turns:[{role:"user"|"assistant",content}]}
+   opts: {modelTier:"quick"|"default"|"complex", schema:JSON Schema, onText:fn} → {text, truncated} */
+async function ai(input,opts={}){
+  const c=await getClient();
+  const tierName=opts.modelTier||"default";
+  const model=modelFor(tierName);
+  const params={model,max_tokens:tierName==="complex"?64000:16000,
+    messages:typeof input==="string"?[{role:"user",content:input}]:mergeTurns(input.turns),
+    output_config:{effort:EFFORT[tierName]||"medium"}};
+  if(typeof input!=="string"&&input.system)params.system=input.system;
+  if(opts.schema)params.output_config.format={type:"json_schema",schema:opts.schema};
+  if(FALLBACK_MODELS.test(model)){params.betas=["server-side-fallback-2026-07-01"];params.fallbacks="default"}
+  const run=async p=>{
+    let text="";
+    const stream=c.beta.messages.stream(p);
+    for await(const ev of stream){
+      if(ev.type==="content_block_delta"&&ev.delta.type==="text_delta"){
+        text+=ev.delta.text;
+        if(opts.onText&&!opts.schema)opts.onText({text});
+      }
+    }
+    const msg=await stream.finalMessage();
+    if(msg.stop_reason==="refusal")throw {code:"blocked"};
+    return {text,truncated:msg.stop_reason==="max_tokens"};
+  };
+  let r;
+  try{r=await run(params)}
+  catch(e){
+    // 新しめの指定（フォールバック・構造化出力）を受け付けない場合は外して再試行
+    if(AnthropicSDK&&e instanceof AnthropicSDK.BadRequestError&&(params.fallbacks||params.output_config.format)){
+      const p={...params,output_config:{effort:params.output_config.effort}};delete p.fallbacks;delete p.betas;
+      try{r=await run(p)}catch(e2){throw toErr(e2)}
+    }else throw toErr(e);
+  }
+  if(!r.text.trim())throw {code:"empty"};
+  return r;
 }
-ai.json=async(prompt,opts={})=>{
-  const {text}=await ai(prompt,{...opts,json:true});
+ai.json=async(prompt,schema,opts={})=>{
+  const {text}=await ai(prompt,{...opts,schema});
   const t=text.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();
   try{return JSON.parse(t)}catch(e){throw {code:"invalid_json"}}
 };
@@ -112,16 +125,13 @@ $("apiKey").value=apiKey();
 keyStateText();
 if(!apiKey())$("cfg").open=true;
 fillModels(DEFAULT_MODELS);
-$("saveKey").onclick=()=>{lsSet("cc-gemini-key",$("apiKey").value.trim());keyStateText();$("cfgNote").textContent=apiKey()?"保存しました。":"キーを消しました。";$("setupErr").hidden=true};
+$("saveKey").onclick=()=>{lsSet("cc-claude-key",$("apiKey").value.trim());keyStateText();$("cfgNote").textContent=apiKey()?"保存しました。":"キーを消しました。";$("setupErr").hidden=true};
 $("listModels").onclick=async()=>{
   if(!apiKey()){$("cfgNote").textContent="先にAPIキーを保存してください。";return}
   $("cfgNote").textContent="取得中…";
   try{
-    const r=await fetch(`${API}/models?pageSize=1000`,{headers:{"x-goog-api-key":apiKey()}});
-    if(!r.ok)throw apiError(r.status,await r.text());
-    const j=await r.json();
-    const ms=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")&&/gemini/i.test(m.name)&&!/tts|image|embedding|audio|live/i.test(m.name))
-      .map(m=>m.name.replace(/^models\//,""));
+    const c=await getClient();const ms=[];
+    try{for await(const m of c.models.list())ms.push(m.id)}catch(e){throw toErr(e)}
     fillModels([...new Set([...DEFAULT_MODELS,...ms])]);
     $("cfgNote").textContent=`${ms.length}件のモデルを読み込みました。キーは有効です。`;
   }catch(e){$("cfgNote").textContent=errText(e)}
@@ -204,13 +214,15 @@ function addMsg(kind,who,text,speakable){
 function thinking(){const d=addMsg("sys","","考えています…");d.classList.add("thinking");return d}
 function errText(e){
   const c=e&&e.code;
-  if(c==="no_key")return "Gemini APIキーが未設定です。上の「AIの設定」で保存してください。";
+  if(c==="no_key")return "Claude APIキーが未設定です。上の「AIの設定」で保存してください。";
   if(c==="bad_key")return "APIキーが正しくないか、使えない状態です。「AIの設定」で確認してください。";
+  if(c==="no_credit")return "Claude APIのクレジット残高が足りません。Claude Console（platform.claude.com）の Billing でクレジットを追加してください。";
   if(c==="no_model")return "選んだモデルが見つかりません。「モデル一覧を取得」から選び直してください。";
-  if(c==="rate_limited")return "無料枠の回数上限に達したか、混み合っています。1分ほど待つか、会話用モデルを軽いものに変えてもう一度送信してください。";
-  if(c==="overloaded")return "Gemini側が混み合っています。少し待ってからもう一度送信してください。";
+  if(c==="rate_limited")return "利用の上限に達したか、混み合っています。1分ほど待ってからもう一度送信してください。";
+  if(c==="overloaded")return "Claude側が混み合っています。少し待ってからもう一度送信してください。";
   if(c==="network")return "通信できませんでした。ネット接続を確認してもう一度送信してください。";
-  if(c==="blocked")return "安全フィルタで応答が止められました。言い回しを変えてもう一度送信してください。";
+  if(c==="sdk_load")return "Claudeの部品（SDK）を読み込めませんでした。ネット接続を確認してページを再読み込みしてください。";
+  if(c==="blocked")return "Claudeが安全上の理由で応答を止めました。言い回しを変えてもう一度送信してください。";
   if(c==="invalid_json")return "ケースの形式が崩れました。もう一度「開始」を押してください。";
   return "応答を受け取れませんでした（"+(c||"error")+(e&&e.message?"："+e.message.slice(0,120):"")+"）。もう一度送信してください。";
 }
@@ -301,6 +313,14 @@ function transcript(){
 }
 function oralText(){return S.oral.map(t=>`${t.role==="me"?"受検者":"試験官"}：${t.text}`).join("\n")}
 
+/* ---------- JSONの形（構造化出力） ---------- */
+const S_STR={type:"string"};
+const CASE_SCHEMA={type:"object",additionalProperties:false,
+  required:["name","age","gender","occupation","attr","theme","card","surface","chief","problems","background","style"],
+  properties:{name:S_STR,age:{type:"integer"},gender:S_STR,occupation:S_STR,attr:S_STR,theme:S_STR,card:S_STR,surface:S_STR,chief:S_STR,problems:S_STR,background:S_STR,style:S_STR}};
+const ORAL_SCHEMA={type:"object",additionalProperties:false,required:["items"],
+  properties:{items:{type:"array",items:{type:"object",additionalProperties:false,required:["q","a"],properties:{q:S_STR,a:S_STR}}}}};
+
 /* ---------- flow ---------- */
 let busy=false;
 async function newCase(){
@@ -319,7 +339,7 @@ async function newCase(){
 {"name":"姓 名（漢字）","age":数値,"gender":"${gender}","occupation":"職業・立場（短く）","attr":"${attr}","theme":"${theme}",
 "card":"受検票風の相談概要1〜2文（表面の訴えだけ）","surface":"表面の訴え","chief":"主訴（本音）","problems":"見立てるべき問題（①②③…で）",
 "background":"家族、経歴、職場、期限などの具体的な事実（相談者が聞かれたら答える材料）","style":"話し方の特徴を一言"}`;
-  return await ai.json(prompt,{modelTier:"complex"});
+  return await ai.json(prompt,CASE_SCHEMA,{modelTier:"complex"});
 }
 async function start(){
   if(!apiKey()){$("setupErr").textContent=errText({code:"no_key"});$("setupErr").hidden=false;$("cfg").open=true;return}
@@ -394,10 +414,10 @@ async function modelOral(){
 ロールプレイ記録:
 ${transcript()}
 質問は「今のロールプレイの出来は？」「相談者の主訴は？」「見立てと根拠は？」「この後どう展開するか？」「できたこと・できなかったこと」から4〜5問。
-次のJSONだけを返す: [{"q":"試験官の質問（話し言葉）","a":"受検者としての模範回答（話し言葉で3〜5文）"}]`;
+次のJSONだけを返す: {"items":[{"q":"試験官の質問（話し言葉）","a":"受検者としての模範回答（話し言葉で3〜5文）"}]}`;
   try{
-    let arr=await ai.json(prompt,{modelTier:"complex"});
-    if(!Array.isArray(arr))arr=Object.values(arr).find(Array.isArray)||[];
+    const res=await ai.json(prompt,ORAL_SCHEMA,{modelTier:"complex"});
+    const arr=Array.isArray(res)?res:(res.items||Object.values(res).find(Array.isArray)||[]);
     th.remove();
     for(const x of arr){S.oral.push({role:"exam",text:x.q});S.oral.push({role:"me",text:"（AI）"+x.a})}
     S.phase="eval";store();renderAll();
