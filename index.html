@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>キャリコン面接ボイス練習</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="キャリコン練習">
+<meta name="theme-color" content="#2f5d62">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Shippori+Mincho+B1:wght@600;800&display=swap">
+<style>
+/* Layout: 受検票カード → 面談ログ → 下部固定の発話欄。試験会場の紙と鉛筆の色。 */
+:root{
+  --bg:#eef0ec; --paper:#fbfbf8; --ink:#1f2a33; --muted:#5d6872; --line:#c9cfc9;
+  --accent:#2f5d62; --accent-ink:#ffffff; --stamp:#b5452e; --client:#e3ebe6; --cc:#ffffff;
+  --exam:#f3ead8;
+  --f-display:"Shippori Mincho B1","Hiragino Mincho ProN",serif;
+  --f-body:"BIZ UDPGothic","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#151b1f; --paper:#1d252a; --ink:#e3e8e6; --muted:#9aa6ad; --line:#34424a;
+  --accent:#7fb5b0; --accent-ink:#0f1a1c; --stamp:#e3846c; --client:#22322f; --cc:#232c32; --exam:#33301f; color-scheme:dark}}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.7;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px;padding-block:16px 220px}
+h1{font-family:var(--f-display);font-weight:800;font-size:1.5rem;margin:0;letter-spacing:.04em;text-wrap:balance}
+.sub{color:var(--muted);font-size:.875rem;margin:0}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+label.lbl{font-size:.75rem;letter-spacing:.08em;color:var(--muted)}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;color:var(--ink);padding:10px 14px;font:inherit;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+button.btn{font:inherit;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:10px 16px;cursor:pointer;min-height:44px}
+button.ghost{background:transparent;color:var(--accent)}
+button.warn{border-color:var(--stamp);background:transparent;color:var(--stamp)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--stamp);outline-offset:2px}
+select,input[type=range],input[type=password],input[type=text]{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:8px}
+input[type=password],input[type=text]{flex:1;min-width:200px}
+details.cfg summary{cursor:pointer;font-weight:700}
+details.cfg[open]{display:flex;flex-direction:column;gap:10px}
+.card{position:relative;border:1.5px solid var(--ink);border-radius:2px;padding:14px 16px;background:var(--paper)}
+.card .ttl{font-family:var(--f-display);font-weight:800;letter-spacing:.3em;font-size:.95rem;border-bottom:1px solid var(--ink);padding-bottom:6px;margin-bottom:8px}
+.card .stamp{position:absolute;top:10px;right:12px;border:2px solid var(--stamp);color:var(--stamp);font-family:var(--f-display);font-weight:800;padding:2px 8px;transform:rotate(-6deg);font-size:.85rem}
+.card dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}
+.card dt{color:var(--muted);font-size:.8rem;padding-top:3px}
+.card dd{margin:0;min-width:0}
+.role{background:var(--exam);border-radius:4px;padding:10px 12px;font-size:.92rem}
+.role h3{margin:0 0 4px;font-size:.85rem;letter-spacing:.06em}
+.status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.phase{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:.75rem;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.chip.on{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.timer{font-family:var(--f-display);font-weight:800;font-size:1.6rem;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+.timer.over{color:var(--stamp)}
+.log{display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:10px 14px;border-radius:10px;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.msg .who{display:block;font-size:.7rem;letter-spacing:.08em;color:var(--muted);margin-bottom:2px}
+.msg.me{align-self:flex-end;background:var(--cc);border:1px solid var(--line)}
+.msg.ai{align-self:flex-start;background:var(--client)}
+.msg.exam{align-self:flex-start;background:var(--exam)}
+.msg.sys{align-self:center;background:transparent;color:var(--muted);font-size:.85rem;text-align:center;max-width:100%}
+.msg button.re{margin-left:6px;font:inherit;font-size:.75rem;border:0;background:transparent;color:var(--accent);cursor:pointer;padding:2px 4px}
+.thinking{color:var(--muted);font-style:italic}
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid var(--line);
+  padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.dock .in{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.dock textarea{width:100%;box-sizing:border-box;min-height:64px;max-height:30vh;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;resize:vertical}
+.dock .row{justify-content:space-between}
+.mic{border-radius:999px!important;min-width:56px}
+.mic.live{background:var(--stamp);border-color:var(--stamp)}
+.hint{font-size:.78rem;color:var(--muted);margin:0}
+.result{white-space:pre-wrap;font-size:.92rem;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;max-height:60vh;overflow:auto}
+.note{font-size:.85rem;color:var(--muted)}
+.err{color:var(--stamp);font-size:.9rem}
+a{color:var(--accent)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="row" style="justify-content:space-between">
+    <div>
+      <h1>キャリコン面接ボイス練習</h1>
+      <p class="sub">実技（面接）15分ロールプレイ＋口頭試問。声で話し、相談者の返事を読み上げで聞きます。</p>
+    </div>
+  </header>
+
+  <section class="panel" id="setup">
+    <details class="cfg" id="cfg">
+      <summary>AIの設定（Gemini APIキー）<span class="note" id="keyState"></span></summary>
+      <p class="hint">Google AI Studio で無料のAPIキーを作って貼り付けてください：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>。キーはこの端末のブラウザ内にだけ保存され、Googleへの通信以外には送られません。</p>
+      <div class="row">
+        <label class="lbl" for="apiKey">APIキー</label>
+        <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="AIza...">
+        <button class="btn" id="saveKey">保存</button>
+      </div>
+      <div class="row">
+        <label class="lbl" for="mFast">会話用モデル</label>
+        <select id="mFast"></select>
+      </div>
+      <div class="row">
+        <label class="lbl" for="mDeep">ケース作成・評価用モデル</label>
+        <select id="mDeep"></select>
+        <button class="btn ghost" id="listModels">モデル一覧を取得</button>
+      </div>
+      <p class="hint">無料枠の回数上限はモデルごとに違います。「混み合っています」と出たら、会話用を軽いモデル（flash-lite など）にしてください。</p>
+      <p class="note" id="cfgNote"></p>
+    </details>
+    <div class="row">
+      <label class="lbl" for="modeA">モード</label>
+      <div class="seg" role="group" aria-label="モード">
+        <button id="modeA" aria-pressed="true">A：私がキャリコン役</button>
+        <button id="modeB" aria-pressed="false">B：模範面談を見学</button>
+      </div>
+    </div>
+    <div class="row">
+      <label class="lbl" for="voice">読み上げの声</label>
+      <select id="voice"><option value="">（自動）</option></select>
+      <label class="lbl" for="rate">速さ</label>
+      <input type="range" id="rate" min="0.7" max="1.4" step="0.05" value="1.05">
+      <button class="btn ghost" id="testVoice">声を試す</button>
+    </div>
+    <div class="row">
+      <label class="lbl" for="fast">相談者の応答</label>
+      <div class="seg" role="group" aria-label="応答">
+        <button id="fast" aria-pressed="true">速い（会話向き）</button>
+        <button id="deep" aria-pressed="false">じっくり（数十秒）</button>
+      </div>
+    </div>
+    <div class="row">
+      <button class="btn" id="startBtn">開始（新しいケースを作る）</button>
+      <button class="btn ghost" id="resumeBtn" hidden>前回の続きから</button>
+    </div>
+    <p class="hint">話すときは、画面下の🎤ボタンを押すか、入力欄をタップしてキーボードのマイク🎤で音声入力してください。「時間です」「評価して保存」と話して送信しても切り替わります。</p>
+    <p class="err" id="setupErr" hidden></p>
+  </section>
+
+  <section id="caseBox" hidden></section>
+
+  <section class="panel" id="statusBox" hidden>
+    <div class="status">
+      <div class="phase" id="phases">
+        <span class="chip" data-p="rp">ロールプレイ</span>
+        <span class="chip" data-p="oral">口頭試問</span>
+        <span class="chip" data-p="eval">評価</span>
+      </div>
+      <div class="timer" id="timer" aria-live="off">15:00</div>
+    </div>
+    <div class="row">
+      <button class="btn warn" id="timeBtn">時間です</button>
+      <button class="btn" id="evalBtn" disabled>評価して保存</button>
+      <button class="btn ghost" id="newBtn">最初に戻る</button>
+    </div>
+  </section>
+
+  <section class="log" id="log" aria-live="polite"></section>
+
+  <section class="panel" id="resultBox" hidden>
+    <div class="row" style="justify-content:space-between">
+      <strong id="fname"></strong>
+    </div>
+    <div class="row">
+      <button class="btn" id="saveBtn">ファイルに保存</button>
+      <button class="btn ghost" id="copyBtn">全文をコピー</button>
+      <span class="note" id="saveNote"></span>
+    </div>
+    <p class="hint">iPhoneでは「ファイルに保存」→ 共有シートの「"ファイル"に保存」で、ObsidianのVault内「キャリコン試験」フォルダを選ぶと、そのまま記録になります。PCではダウンロードフォルダに保存されます。</p>
+    <div class="result" id="result"></div>
+  </section>
+</div>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <textarea id="input" placeholder="🎤を押して話す／ここをタップしてキーボードの🎤で話す"></textarea>
+    <div class="row">
+      <div class="row">
+        <button class="btn ghost mic" id="micBtn" hidden aria-label="マイクで話す">🎤</button>
+        <button class="btn ghost" id="stopSpeak">読み上げ停止</button>
+      </div>
+      <button class="btn" id="sendBtn">送信</button>
+    </div>
+    <p class="hint" id="dockHint"></p>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
