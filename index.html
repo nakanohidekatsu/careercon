@@ -95,7 +95,7 @@ a{color:var(--accent)}
   <section class="panel" id="setup">
     <details class="cfg" id="cfg">
       <summary>AIの設定（Gemini APIキー）<span class="note" id="keyState"></span></summary>
-      <p class="hint">Google AI Studio で無料のAPIキーを作って貼り付けてください：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>。キーはこの端末のブラウザ内にだけ保存され、Googleへの通信以外には送られません。</p>
+      <p class="hint">通常は設定不要です（アプリ内蔵のキーを使います）。混み合うときは自分のキーも使えます。Google AI Studio で無料のAPIキーを作って貼り付けてください：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>。キーはこの端末のブラウザ内にだけ保存され、Googleへの通信以外には送られません。</p>
       <div class="row">
         <label class="lbl" for="apiKey">APIキー</label>
         <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="AIza...">
@@ -190,6 +190,7 @@ a{color:var(--accent)}
   </div>
 </div>
 
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

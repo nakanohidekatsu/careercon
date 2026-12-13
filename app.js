@@ -23,7 +23,8 @@ function addHist(k){const h=hist();h.push({name:k.name,age:k.age,theme:k.theme,a
 /* ---------- Gemini API (無料枠・ブラウザから直接呼び出し) ---------- */
 const API="https://generativelanguage.googleapis.com/v1beta";
 const DEFAULT_MODELS=["gemini-flash-latest","gemini-flash-lite-latest","gemini-pro-latest"];
-function apiKey(){return lsGet("cc-gemini-key","").trim()}
+function ownKey(){return lsGet("cc-gemini-key","").trim()}
+function apiKey(){return ownKey()||String(window.CC_BUILTIN_KEY||"").trim()}
 function fillModels(list){
   for(const [id,key,def] of [["mFast","cc-model-fast","gemini-flash-latest"],["mDeep","cc-model-deep","gemini-flash-latest"]]){
     const sel=$(id),saved=lsGet(key,def);
@@ -107,12 +108,12 @@ ai.json=async(prompt,opts={})=>{
 };
 
 /* ---------- 設定パネル ---------- */
-function keyStateText(){$("keyState").textContent=apiKey()?"　✓ 設定済み":"　未設定（最初に設定してください）"}
-$("apiKey").value=apiKey();
+function keyStateText(){$("keyState").textContent=ownKey()?"　✓ 自分のキーを使用中":apiKey()?"　✓ アプリ内蔵のキーを使用中（設定不要）":"　未設定（最初に設定してください）"}
+$("apiKey").value=ownKey();
 keyStateText();
 if(!apiKey())$("cfg").open=true;
 fillModels(DEFAULT_MODELS);
-$("saveKey").onclick=()=>{lsSet("cc-gemini-key",$("apiKey").value.trim());keyStateText();$("cfgNote").textContent=apiKey()?"保存しました。":"キーを消しました。";$("setupErr").hidden=true};
+$("saveKey").onclick=()=>{lsSet("cc-gemini-key",$("apiKey").value.trim());keyStateText();$("cfgNote").textContent=ownKey()?"保存しました。":"自分のキーを消しました。"+(apiKey()?"アプリ内蔵のキーを使います。":"");$("setupErr").hidden=true};
 $("listModels").onclick=async()=>{
   if(!apiKey()){$("cfgNote").textContent="先にAPIキーを保存してください。";return}
   $("cfgNote").textContent="取得中…";
