@@ -94,11 +94,11 @@ a{color:var(--accent)}
 
   <section class="panel" id="setup">
     <details class="cfg" id="cfg">
-      <summary>AIの設定（Claude APIキー）<span class="note" id="keyState"></span></summary>
-      <p class="hint">Claude Console でAPIキーを作って貼り付けてください：<a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com/settings/keys</a>（従量課金。事前にBillingでクレジットの購入が必要です）。キーはこの端末のブラウザ内にだけ保存され、Anthropicへの通信以外には送られません。</p>
+      <summary>AIの設定（Gemini APIキー）<span class="note" id="keyState"></span></summary>
+      <p class="hint">Google AI Studio で無料のAPIキーを作って貼り付けてください：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>。キーはこの端末のブラウザ内にだけ保存され、Googleへの通信以外には送られません。</p>
       <div class="row">
         <label class="lbl" for="apiKey">APIキー</label>
-        <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
+        <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="AIza...">
         <button class="btn" id="saveKey">保存</button>
       </div>
       <div class="row">
@@ -110,7 +110,7 @@ a{color:var(--accent)}
         <select id="mDeep"></select>
         <button class="btn ghost" id="listModels">モデル一覧を取得</button>
       </div>
-      <p class="hint">目安の料金（1回の練習＝ロールプレイ15分＋口頭試問＋評価）：Opus 5.5 で約1〜2ドル、Sonnet 5.5 で約0.5ドル、Haiku 5.5 で数円。会話用だけ軽いモデルにすると安くなります。</p>
+      <p class="hint">無料枠の回数上限はモデルごとに違います。「混み合っています」と出たら、会話用を軽いモデル（flash-lite など）にしてください。</p>
       <p class="note" id="cfgNote"></p>
     </details>
     <div class="row">
