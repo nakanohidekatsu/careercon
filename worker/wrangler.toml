@@ -1,0 +1,6 @@
+name = "careercon-gemini"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+# Gemini APIキーは次のコマンドで登録する（ファイルには書かない）:
+#   npx wrangler secret put GEMINI_KEY

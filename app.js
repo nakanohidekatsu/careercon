@@ -20,11 +20,14 @@ function load(){try{return JSON.parse(lsGet("cc-voice-state","null"))}catch(e){r
 function hist(){try{return JSON.parse(lsGet("cc-voice-hist","[]"))}catch(e){return []}}
 function addHist(k){const h=hist();h.push({name:k.name,age:k.age,theme:k.theme,attr:k.attr});lsSet("cc-voice-hist",JSON.stringify(h.slice(-20)))}
 
-/* ---------- Gemini API (無料枠・ブラウザから直接呼び出し) ---------- */
-const API="https://generativelanguage.googleapis.com/v1beta";
+/* ---------- Gemini API (自分のキー：直接 / それ以外：アプリ内蔵の中継サーバー経由) ---------- */
+const DIRECT_API="https://generativelanguage.googleapis.com/v1beta";
 const DEFAULT_MODELS=["gemini-flash-latest","gemini-flash-lite-latest","gemini-pro-latest"];
 function ownKey(){return lsGet("cc-gemini-key","").trim()}
-function apiKey(){return ownKey()||String(window.CC_BUILTIN_KEY||"").trim()}
+function proxyUrl(){return String(window.CC_PROXY_URL||"").trim().replace(/\/+$/,"")}
+function apiKey(){return ownKey()||proxyUrl()} // 接続手段があるか（真偽判定用）
+function apiBase(){return ownKey()?DIRECT_API:proxyUrl()}
+function apiHeaders(extra={}){return ownKey()?{...extra,"x-goog-api-key":ownKey()}:extra}
 function fillModels(list){
   for(const [id,key,def] of [["mFast","cc-model-fast","gemini-flash-latest"],["mDeep","cc-model-deep","gemini-flash-latest"]]){
     const sel=$(id),saved=lsGet(key,def);
@@ -97,8 +100,8 @@ async function ai(input,opts={}){
   return {text,truncated};
 }
 function post(model,body){
-  return fetch(`${API}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{
-    method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":apiKey()},body:JSON.stringify(body)
+  return fetch(`${apiBase()}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{
+    method:"POST",headers:apiHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)
   }).catch(()=>{throw {code:"network"}});
 }
 ai.json=async(prompt,opts={})=>{
@@ -118,7 +121,7 @@ $("listModels").onclick=async()=>{
   if(!apiKey()){$("cfgNote").textContent="先にAPIキーを保存してください。";return}
   $("cfgNote").textContent="取得中…";
   try{
-    const r=await fetch(`${API}/models?pageSize=1000`,{headers:{"x-goog-api-key":apiKey()}});
+    const r=await fetch(`${apiBase()}/models?pageSize=1000`,{headers:apiHeaders()});
     if(!r.ok)throw apiError(r.status,await r.text());
     const j=await r.json();
     const ms=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")&&/gemini/i.test(m.name)&&!/tts|image|embedding|audio|live/i.test(m.name))
