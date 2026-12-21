@@ -26,8 +26,19 @@ const DEFAULT_MODELS=["gemini-flash-latest","gemini-flash-lite-latest","gemini-p
 function ownKey(){return lsGet("cc-gemini-key","").trim()}
 function proxyUrl(){return String(window.CC_PROXY_URL||"").trim().replace(/\/+$/,"")}
 function apiKey(){return ownKey()||proxyUrl()} // 接続手段があるか（真偽判定用）
-function apiBase(){return ownKey()?DIRECT_API:proxyUrl()}
-function apiHeaders(extra={}){return ownKey()?{...extra,"x-goog-api-key":ownKey()}:extra}
+let ownKeyFailed=false; // 保存済みの自分のキーが拒否された（中継サーバーに切り替え中）
+function useOwnKey(){return !!ownKey()&&!(ownKeyFailed&&proxyUrl())}
+/* 自分のキーで呼び、キーが拒否されたら中継サーバーで1回だけやり直す */
+async function callApi(path,init={}){
+  const send=own=>fetch((own?DIRECT_API:proxyUrl())+path,{...init,
+    headers:own?{...init.headers,"x-goog-api-key":ownKey()}:{...init.headers}}).catch(()=>{throw {code:"network"}});
+  const own=useOwnKey();
+  const res=await send(own);
+  if(!own||res.ok||!proxyUrl())return res;
+  if(apiError(res.status,await res.clone().text()).code!=="bad_key")return res;
+  ownKeyFailed=true;keyStateText();
+  return send(false);
+}
 function fillModels(list){
   for(const [id,key,def] of [["mFast","cc-model-fast","gemini-flash-latest"],["mDeep","cc-model-deep","gemini-flash-latest"]]){
     const sel=$(id),saved=lsGet(key,def);
@@ -56,7 +67,7 @@ function apiError(status,body){
   else if(status===400&&/API key|API_KEY/i.test(msg))err.code="bad_key";
   else if(status===403||status===401)err.code="bad_key";
   else if(status===404)err.code="no_model";
-  else if(status===503||status===500)err.code="overloaded";
+  else if(status===500||(status>=502&&status<=504)||status===524)err.code="overloaded";
   return err;
 }
 /* ai(input, opts) — input: 文字列 or {system, turns:[{role:"user"|"assistant",content}]}
@@ -100,9 +111,9 @@ async function ai(input,opts={}){
   return {text,truncated};
 }
 function post(model,body){
-  return fetch(`${apiBase()}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{
-    method:"POST",headers:apiHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)
-  }).catch(()=>{throw {code:"network"}});
+  return callApi(`/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+  });
 }
 ai.json=async(prompt,opts={})=>{
   const {text}=await ai(prompt,{...opts,json:true});
@@ -111,23 +122,23 @@ ai.json=async(prompt,opts={})=>{
 };
 
 /* ---------- 設定パネル ---------- */
-function keyStateText(){$("keyState").textContent=ownKey()?"　✓ 自分のキーを使用中":apiKey()?"　✓ アプリ内蔵のキーを使用中（設定不要）":"　未設定（最初に設定してください）"}
+function keyStateText(){$("keyState").textContent=useOwnKey()?"　✓ 自分のキーを使用中":ownKey()?"　⚠ 保存したキーが使えないため、アプリ内蔵のキーを使用中":apiKey()?"　✓ アプリ内蔵のキーを使用中（設定不要）":"　未設定（最初に設定してください）"}
 $("apiKey").value=ownKey();
 keyStateText();
 if(!apiKey())$("cfg").open=true;
 fillModels(DEFAULT_MODELS);
-$("saveKey").onclick=()=>{lsSet("cc-gemini-key",$("apiKey").value.trim());keyStateText();$("cfgNote").textContent=ownKey()?"保存しました。":"自分のキーを消しました。"+(apiKey()?"アプリ内蔵のキーを使います。":"");$("setupErr").hidden=true};
+$("saveKey").onclick=()=>{lsSet("cc-gemini-key",$("apiKey").value.trim());ownKeyFailed=false;keyStateText();$("cfgNote").textContent=ownKey()?"保存しました。":"自分のキーを消しました。"+(apiKey()?"アプリ内蔵のキーを使います。":"");$("setupErr").hidden=true};
 $("listModels").onclick=async()=>{
   if(!apiKey()){$("cfgNote").textContent="先にAPIキーを保存してください。";return}
   $("cfgNote").textContent="取得中…";
   try{
-    const r=await fetch(`${apiBase()}/models?pageSize=1000`,{headers:apiHeaders()});
+    const r=await callApi("/models?pageSize=1000");
     if(!r.ok)throw apiError(r.status,await r.text());
     const j=await r.json();
     const ms=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")&&/gemini/i.test(m.name)&&!/tts|image|embedding|audio|live/i.test(m.name))
       .map(m=>m.name.replace(/^models\//,""));
     fillModels([...new Set([...DEFAULT_MODELS,...ms])]);
-    $("cfgNote").textContent=`${ms.length}件のモデルを読み込みました。キーは有効です。`;
+    $("cfgNote").textContent=`${ms.length}件のモデルを読み込みました。${ownKeyFailed?"保存したキーは使えないため、アプリ内蔵のキーに切り替えました。":"キーは有効です。"}`;
   }catch(e){$("cfgNote").textContent=errText(e)}
 };
 
