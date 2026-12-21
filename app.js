@@ -82,10 +82,7 @@ async function ai(input,opts={}){
   if(typeof input!=="string"&&input.system)body.systemInstruction={parts:[{text:input.system}]};
   if(opts.json)body.generationConfig.responseMimeType="application/json";
   if(tierName==="quick")body.generationConfig.thinkingConfig={thinkingBudget:0};
-  let res=await post(model,body);
-  if(res.status===400&&body.generationConfig.thinkingConfig){ // 思考を切れないモデル
-    delete body.generationConfig.thinkingConfig;res=await post(model,body);
-  }
+  const res=await postAuto(model,body,tierName==="quick"?20000:60000);
   if(!res.ok)throw apiError(res.status,await res.text());
   const reader=res.body.getReader(),dec=new TextDecoder();
   let buf="",text="",truncated=false,blocked=false;
@@ -110,11 +107,35 @@ async function ai(input,opts={}){
   if(!text.trim())throw {code:blocked?"blocked":"empty"};
   return {text,truncated};
 }
-function post(model,body){
+function post(model,body,signal){
   return callApi(`/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,{
-    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal
   });
 }
+async function postModel(model,body,signal){
+  const res=await post(model,body,signal);
+  if(res.status!==400||!body.generationConfig.thinkingConfig)return res;
+  const {thinkingConfig,...gc}=body.generationConfig; // 思考を切れないモデル
+  return post(model,{...body,generationConfig:gc},signal);
+}
+/* 選んだモデルが混雑・回数上限・応答開始が遅いときは、軽いモデルでやり直す。
+   混雑したモデルは5分間あとまわしにする（毎回待たされないように） */
+const LITE_MODEL="gemini-flash-lite-latest",BUSY_MS=5*60*1000,busyUntil={};
+async function postAuto(model,body,limitMs){
+  if(/lite/.test(model))return postModel(model,body);
+  if(!(busyUntil[model]>Date.now())){
+    const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),limitMs);
+    let res=null;
+    try{res=await postModel(model,body,ac.signal)}
+    catch(e){if(!ac.signal.aborted)throw e}
+    finally{clearTimeout(timer)}
+    if(res&&(res.ok||!["overloaded","rate_limited"].includes(apiError(res.status,"").code))){modelNote("");return res}
+    busyUntil[model]=Date.now()+BUSY_MS;
+  }
+  modelNote(`${model} が混み合っているため、軽いモデル（${LITE_MODEL}）で続けています。`);
+  return postModel(LITE_MODEL,body);
+}
+function modelNote(t){$("modelNote").textContent=t;$("modelNote").hidden=!t}
 ai.json=async(prompt,opts={})=>{
   const {text}=await ai(prompt,{...opts,json:true});
   const t=text.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();

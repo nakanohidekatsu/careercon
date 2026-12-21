@@ -110,7 +110,7 @@ a{color:var(--accent)}
         <select id="mDeep"></select>
         <button class="btn ghost" id="listModels">モデル一覧を取得</button>
       </div>
-      <p class="hint">無料枠の回数上限はモデルごとに違います。「混み合っています」と出たら、会話用を軽いモデル（flash-lite など）にしてください。</p>
+      <p class="hint">無料枠の回数上限はモデルごとに違います。混み合っているときは、自動で軽いモデル（flash-lite）に切り替わります。</p>
       <p class="note" id="cfgNote"></p>
     </details>
     <div class="row">
@@ -141,6 +141,8 @@ a{color:var(--accent)}
     <p class="hint">話すときは、画面下の🎤ボタンを押すか、入力欄をタップしてキーボードのマイク🎤で音声入力してください。「時間です」「評価して保存」と話して送信しても切り替わります。</p>
     <p class="err" id="setupErr" hidden></p>
   </section>
+
+  <p class="hint" id="modelNote" aria-live="polite" hidden></p>
 
   <section id="caseBox" hidden></section>
 
